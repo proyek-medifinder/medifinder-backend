@@ -54,15 +54,21 @@ func (r *ObatRepository) FindByApotekPaginated(apotekID string, name string, lim
 
 	if name != "" {
 		query = `
-			SELECT id, apotek_id, nama, stok, harga 
+			SELECT id, apotek_id, nama, deskripsi, stok, reserved_stock, harga::FLOAT AS harga, image_url 
 			FROM obat 
-			WHERE apotek_id=$1 AND (nama ILIKE $2 OR similarity(nama, $3) > 0.3)
+			WHERE apotek_id=$1 AND (deleted_at IS NULL) AND (nama ILIKE $2 OR similarity(nama, $3) > 0.3)
 			ORDER BY similarity(nama, $3) DESC
 			LIMIT $4 OFFSET $5
 		`
 		args = []interface{}{apotekID, "%" + name + "%", name, limit, offset}
 	} else {
-		query = `SELECT id, apotek_id, nama, stok, harga FROM obat WHERE apotek_id=$1 LIMIT $2 OFFSET $3`
+		query = `
+			SELECT id, apotek_id, nama, deskripsi, stok, reserved_stock, harga::FLOAT AS harga, image_url 
+			FROM obat 
+			WHERE apotek_id=$1 AND (deleted_at IS NULL)
+			ORDER BY created_at DESC NULLS LAST
+			LIMIT $2 OFFSET $3
+		`
 		args = []interface{}{apotekID, limit, offset}
 	}
 
@@ -79,11 +85,11 @@ func (r *ObatRepository) CountByApotek(apotekID string, name string) (int, error
 		query = `
 			SELECT COUNT(id) 
 			FROM obat 
-			WHERE apotek_id=$1 AND (nama ILIKE $2 OR similarity(nama, $3) > 0.3)
+			WHERE apotek_id=$1 AND (deleted_at IS NULL) AND (nama ILIKE $2 OR similarity(nama, $3) > 0.3)
 		`
 		args = []interface{}{apotekID, "%" + name + "%", name}
 	} else {
-		query = `SELECT COUNT(id) FROM obat WHERE apotek_id=$1`
+		query = `SELECT COUNT(id) FROM obat WHERE apotek_id=$1 AND (deleted_at IS NULL)`
 		args = []interface{}{apotekID}
 	}
 
@@ -126,7 +132,6 @@ func (r *ApotekRepository) Update(apotek *domain.Apotek) error {
 	}
 	return nil
 }
-
 
 func (r *ApotekRepository) FindNearby(
 	lat, lng float64,
@@ -182,7 +187,7 @@ func (r *ApotekRepository) FindNearby(
 	countQuery := `
 		SELECT COUNT(*)
 		FROM apotek
-		WHERE UPPER(verification_status) = 'APPROVED'
+		WHERE UPPER(verification_status) = 'APPROVED' AND EXISTS (SELECT 1 FROM users u WHERE u.id = apotek.admin_id AND u.deleted_at IS NULL AND LOWER(BTRIM(u.status::text)) IN ('active','approved'))
 		AND ` + distanceCondition
 
 	err := r.DB.Get(&total, countQuery, countArgs...)
@@ -210,7 +215,7 @@ func (r *ApotekRepository) FindNearby(
 	// DATA QUERY (tanpa filter jam — frontend yang tampilkan badge Buka/Tutup)
 	baseDataQuery := `
 		FROM apotek
-		WHERE UPPER(verification_status) = 'APPROVED'
+		WHERE UPPER(verification_status) = 'APPROVED' AND EXISTS (SELECT 1 FROM users u WHERE u.id = apotek.admin_id AND u.deleted_at IS NULL AND LOWER(BTRIM(u.status::text)) IN ('active','approved'))
 		AND ` + distanceCondition
 
 	// DATA QUERY
@@ -245,12 +250,11 @@ func (r *ApotekRepository) FindNearby(
 	return list, total, nil
 }
 
-
 func (r *ApotekRepository) GetByID(id string) (domain.Apotek, error) {
 	var apotek domain.Apotek
 
 	// 1. Ambil data apoteknya dulu
-	queryApotek := `SELECT id, admin_id, nama, alamat, latitude, longitude, phone_number, deskripsi, jam_buka, jam_tutup, photo_url, verification_status, created_at FROM apotek WHERE id = $1`
+	queryApotek := `SELECT id, admin_id, nama, alamat, latitude, longitude, phone_number, deskripsi, jam_buka, jam_tutup, photo_url, verification_status, created_at, COALESCE((SELECT u.status FROM users u WHERE u.id=apotek.admin_id AND u.deleted_at IS NULL), 'unavailable') AS admin_status FROM apotek WHERE id = $1`
 	err := r.DB.Get(&apotek, queryApotek, id)
 	if err != nil {
 		return apotek, err
@@ -260,7 +264,12 @@ func (r *ApotekRepository) GetByID(id string) (domain.Apotek, error) {
 	obats := []domain.Obat{}
 
 	// 3. FIX: Tambahin ::INT di kolom harga biar gak bentrok sama int64 di struct Go
-	queryObat := `SELECT id, apotek_id, nama, stok, harga::INT FROM obat WHERE apotek_id = $1`
+	queryObat := `
+		SELECT id, apotek_id, nama, deskripsi, stok, reserved_stock, harga::FLOAT AS harga, image_url 
+		FROM obat 
+		WHERE apotek_id = $1 AND (deleted_at IS NULL)
+		ORDER BY created_at DESC NULLS LAST
+	`
 	err = r.DB.Select(&obats, queryObat, id)
 	if err != nil {
 		fmt.Printf("ERROR AMBIL OBAT: %v\n", err)
@@ -283,9 +292,11 @@ func (r *ApotekRepository) FindAllWithCount(limit, offset int) ([]domain.Apotek,
 	}
 
 	query := `
-		SELECT id, admin_id, nama, alamat, latitude, longitude, phone_number, photo_url, verification_status, created_at 
-		FROM apotek 
-		ORDER BY created_at DESC 
+		SELECT a.id, a.admin_id, a.nama, a.alamat, a.latitude, a.longitude, a.phone_number, a.photo_url,
+        a.verification_status, a.created_at, a.jam_buka, a.jam_tutup, a.deskripsi,
+        COALESCE(u.status, 'unavailable') AS admin_status
+        FROM apotek a LEFT JOIN users u ON u.id=a.admin_id AND u.deleted_at IS NULL
+        ORDER BY a.created_at DESC
 		LIMIT $1 OFFSET $2
 	`
 	err = r.DB.Select(&list, query, limit, offset)
