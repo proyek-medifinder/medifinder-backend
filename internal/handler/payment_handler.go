@@ -2,9 +2,14 @@ package handler
 
 import (
 	"crypto/sha512"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
+
+	"github.com/google/uuid"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sasaefulanwar/medifinder/internal/service"
@@ -30,6 +35,24 @@ func verifyMidtransSignature(req MidtransNotification, serverKey string) bool {
 	expected := hex.EncodeToString(hash[:])
 
 	return expected == req.SignatureKey
+}
+
+func (h *PaymentHandler) SyncStatus(c *gin.Context) {
+	orderID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID pesanan tidak valid"})
+		return
+	}
+	if err := h.Service.SyncPendingPayment(c.Request.Context(), c.GetString("user_id"), orderID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Pesanan tidak ditemukan"})
+			return
+		}
+		fmt.Println("Payment status sync failed:", err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Status pembayaran belum dapat diperiksa"})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // PaymentNotification godoc
@@ -61,7 +84,6 @@ func (h *PaymentHandler) Notification(c *gin.Context) {
 		return
 	}
 
-
 	if req.OrderID == "" || req.SignatureKey == "" {
 		fmt.Println("❌ missing required fields")
 		c.JSON(200, gin.H{"message": "ignored"})
@@ -70,7 +92,7 @@ func (h *PaymentHandler) Notification(c *gin.Context) {
 
 	if !verifyMidtransSignature(req, os.Getenv("MIDTRANS_SERVER_KEY")) {
 		fmt.Println("❌ invalid signature:", req.OrderID)
-		c.JSON(200, gin.H{"message": "invalid signature"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid signature"})
 		return
 	}
 
@@ -80,6 +102,8 @@ func (h *PaymentHandler) Notification(c *gin.Context) {
 		req.FraudStatus,
 	); err != nil {
 		fmt.Println("❌ service error:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "payment update failed"})
+		return
 	}
 
 	c.JSON(200, gin.H{"message": "ok"})

@@ -1,11 +1,53 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/midtrans/midtrans-go"
+	"github.com/midtrans/midtrans-go/coreapi"
 )
 
 type PaymentService struct {
 	DB *sqlx.DB
+}
+
+func (s *PaymentService) SyncPendingPayment(ctx context.Context, userID string, orderID uuid.UUID) error {
+	var status string
+	if err := s.DB.GetContext(ctx, &status, `
+		SELECT status FROM transaksi WHERE id = $1 AND user_id = $2
+	`, orderID, userID); err != nil {
+		return err
+	}
+	if status != "pending" {
+		return nil
+	}
+
+	serverKey := os.Getenv("MIDTRANS_SERVER_KEY")
+	if serverKey == "" {
+		return errors.New("missing Midtrans server key")
+	}
+	var client coreapi.Client
+	client.New(serverKey, midtrans.Sandbox)
+	result, err := client.CheckTransaction(orderID.String())
+	if err != nil {
+		if err.GetStatusCode() == 404 {
+			return nil
+		}
+		return err
+	}
+	if result == nil || result.OrderID != orderID.String() {
+		return errors.New("unexpected Midtrans order ID")
+	}
+
+	if result.TransactionStatus == "settlement" ||
+		(result.TransactionStatus == "capture" && result.FraudStatus == "accept") {
+		return s.HandleNotification(orderID.String(), result.TransactionStatus, result.FraudStatus)
+	}
+	return nil
 }
 
 func (s *PaymentService) HandleNotification(
@@ -25,6 +67,7 @@ func (s *PaymentService) HandleNotification(
 		SELECT status
 		FROM transaksi
 		WHERE id = $1
+		FOR UPDATE
 	`, orderID)
 	if err != nil {
 		return err
