@@ -1,0 +1,7 @@
+./client.go
+./clientsubscription.go
+./clienttokenization.go
+./clienttransaction.go
+./paymenttype.go
+./request.go
+./response.go

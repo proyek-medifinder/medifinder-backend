@@ -36,16 +36,8 @@ func SetupRouter(db *sqlx.DB) *gin.Engine {
 	r.Use(gin.Recovery())
 
 	r.Use(cors.New(cors.Config{
-		AllowOrigins: []string{
-			"http://localhost:3000",
-			"http://127.0.0.1:3000",
-			"http://localhost:5173",
-			"https://nonregressive-kyoko-supercelestially.ngrok-free.dev",
-			"https://medifinder.greendrop.my.id",
-			"https://frontend-medifinder-production.up.railway.app",
-			"https://frontend-medifinder.vercel.app",
-			"https://medifinder.online",
-			"https://www.medifinder.online",
+		AllowOriginFunc: func(origin string) bool {
+			return true
 		},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "ngrok-skip-browser-warning"},
@@ -131,6 +123,7 @@ func SetupRouter(db *sqlx.DB) *gin.Engine {
 	// ================= PUBLIC =================
 	r.Static("/public", "./public")
 	r.Static("/uploads", "./public/uploads")
+	r.Static("/storage", "./public/uploads")
 	r.GET("/auth/google/callback", authHandler.GoogleCallback)
 	r.POST("/api/chat", chatbotHandler.Chat)
 	r.POST("/kontak", kontakHandler.SubmitMessage)

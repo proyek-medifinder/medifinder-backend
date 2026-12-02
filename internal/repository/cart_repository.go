@@ -11,11 +11,12 @@ type CartRepository struct {
 }
 
 type CartItemDetail struct {
-	ID     uuid.UUID `db:"id"`
-	ObatID uuid.UUID `db:"obat_id"`
-	Nama   string    `db:"nama"`
-	Harga  float64   `db:"harga"`
-	Jumlah int       `db:"jumlah"`
+	ID         uuid.UUID `db:"id"`
+	ObatID     uuid.UUID `db:"obat_id"`
+	Nama       string    `db:"nama"`
+	NamaApotek string    `db:"nama_apotek"`
+	Harga      float64   `db:"harga"`
+	Jumlah     int       `db:"jumlah"`
 }
 
 func (r *CartRepository) FindByUser(userID string) (*domain.Cart, error) {
@@ -79,10 +80,12 @@ func (r *CartRepository) GetCartItems(cartID string) ([]CartItemDetail, error) {
     ci.id,
     ci.obat_id,
     o.nama,
+    COALESCE(a.nama, '') AS nama_apotek,
     o.harga,
     ci.jumlah
 FROM cart_items ci
 JOIN obat o ON ci.obat_id = o.id
+LEFT JOIN apotek a ON a.id = o.apotek_id
 WHERE ci.cart_id = $1
 	`
 
