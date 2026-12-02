@@ -45,7 +45,8 @@ func (r *TransaksiRepository) FindByUser(
 
 	// data query yang udah diupdate (Hapus expired_at, tambah token & url) adsadasd
 	dataQuery := `
-	SELECT id, user_id, apotek_id, total_harga, status, snap_token, payment_url, created_at, updated_at, expires_at, fulfillment_status, refunded_amount
+	SELECT id, user_id, apotek_id, total_harga, status, snap_token, payment_url, created_at, updated_at, expires_at, fulfillment_status, refunded_amount,
+	       COALESCE((SELECT a.nama FROM apotek a WHERE a.id = transaksi.apotek_id), '') AS nama_apotek
 	` + baseQuery + `
 	ORDER BY created_at DESC
 	LIMIT $` + strconv.Itoa(argIndex) +
