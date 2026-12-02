@@ -34,12 +34,13 @@ func (s *CartService) GetCart(userID string) (interface{}, error) {
 		total += subtotal
 
 		result = append(result, map[string]interface{}{
-			"item_id":  item.ID,
-			"obat_id":  item.ObatID,
-			"nama":     item.Nama,
-			"harga":    item.Harga,
-			"jumlah":   item.Jumlah,
-			"subtotal": subtotal,
+			"item_id":     item.ID,
+			"obat_id":     item.ObatID,
+			"nama":        item.Nama,
+			"nama_apotek": item.NamaApotek,
+			"harga":       item.Harga,
+			"jumlah":      item.Jumlah,
+			"subtotal":    subtotal,
 		})
 
 	}
