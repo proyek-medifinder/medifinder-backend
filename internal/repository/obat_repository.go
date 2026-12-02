@@ -134,6 +134,21 @@ type ApotekWithMedicineStock struct {
 	ImageURL  *string `db:"image_url"`
 }
 
+type ChatCatalogMedicine struct {
+	Nama      string `db:"nama" json:"nama"`
+	Deskripsi string `db:"deskripsi" json:"deskripsi"`
+}
+
+func (r *ObatRepository) FindChatCatalog() ([]ChatCatalogMedicine, error) {
+	var items []ChatCatalogMedicine
+	err := r.DB.Select(&items, `SELECT DISTINCT o.nama, COALESCE(o.deskripsi, '') AS deskripsi
+		FROM obat o JOIN apotek a ON a.id=o.apotek_id JOIN users u ON u.id=a.admin_id
+		WHERE o.deleted_at IS NULL AND COALESCE(o.stok,0)-COALESCE(o.reserved_stock,0)>0
+		AND UPPER(a.verification_status)='APPROVED' AND u.deleted_at IS NULL
+		AND LOWER(BTRIM(u.status::text)) IN ('active','approved') ORDER BY o.nama, deskripsi`)
+	return items, err
+}
+
 // Cari apotek berstok dari jarak paling dekat ke paling jauh
 func (r *ObatRepository) FindPharmaciesWithStock(lat, lng float64, medicineName string) ([]ApotekWithMedicineStock, error) {
 	var list []ApotekWithMedicineStock
@@ -160,7 +175,8 @@ func (r *ObatRepository) FindPharmaciesWithStock(lat, lng float64, medicineName 
 	FROM apotek a
 	JOIN obat o ON o.apotek_id = a.id
 	WHERE o.nama ILIKE $3
-	  AND COALESCE(o.stok, 0) > 0
+	  AND o.deleted_at IS NULL
+	  AND COALESCE(o.stok, 0) - COALESCE(o.reserved_stock, 0) > 0
 	  AND UPPER(a.verification_status) = 'APPROVED'
       AND EXISTS (SELECT 1 FROM users u WHERE u.id=a.admin_id AND u.deleted_at IS NULL AND LOWER(BTRIM(u.status::text)) IN ('active','approved'))
 	ORDER BY distance ASC
